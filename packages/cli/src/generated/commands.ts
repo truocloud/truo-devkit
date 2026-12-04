@@ -50,7 +50,7 @@ export interface CommandSpec {
   flags: Flag[];
 }
 
-/** The 271 commands derived from the spec. */
+/** The 279 commands derived from the spec. */
 export const COMMANDS: CommandSpec[] = [
   {
     "path": [
@@ -5441,6 +5441,255 @@ export const COMMANDS: CommandSpec[] = [
         "in": "query",
         "type": "string",
         "required": false
+      }
+    ]
+  },
+  {
+    "path": [
+      "projects",
+      "create"
+    ],
+    "operationId": "projects.create",
+    "summary": "Create a project",
+    "description": "The name is unique in the account. An account can have up to 50 projects (`project_limit_reached`).",
+    "danger": "reversible",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:write",
+    "bodyRequired": true,
+    "freeformBody": false,
+    "positionals": [],
+    "flags": [
+      {
+        "flag": "name",
+        "key": "name",
+        "in": "body",
+        "type": "string",
+        "required": true,
+        "description": "Unique in the account. Up to 60 characters."
+      },
+      {
+        "flag": "description",
+        "key": "description",
+        "in": "body",
+        "type": "string",
+        "required": false,
+        "description": "Up to 280 characters. `null` or `\"\"` clears it."
+      }
+    ]
+  },
+  {
+    "path": [
+      "projects",
+      "delete"
+    ],
+    "operationId": "projects.delete",
+    "summary": "Delete an empty project",
+    "description": "Only a project without services can be deleted (`resource_not_empty` otherwise). Deleting a project never touches a service.",
+    "danger": "reversible",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:write",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [
+      {
+        "label": "project_id",
+        "in": "path",
+        "key": "id",
+        "required": true
+      }
+    ],
+    "flags": []
+  },
+  {
+    "path": [
+      "projects",
+      "get"
+    ],
+    "operationId": "projects.get",
+    "summary": "Get a project",
+    "description": "",
+    "danger": "none",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:read",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [
+      {
+        "label": "project_id",
+        "in": "path",
+        "key": "id",
+        "required": true
+      }
+    ],
+    "flags": []
+  },
+  {
+    "path": [
+      "projects",
+      "list"
+    ],
+    "operationId": "projects.list",
+    "summary": "List the account's projects",
+    "description": "Every project with its services. A credential restricted to some services (service allowlist or per-service permissions) sees an empty list.",
+    "danger": "none",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:read",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [],
+    "flags": [
+      {
+        "flag": "limit",
+        "key": "limit",
+        "in": "query",
+        "type": "string",
+        "required": false
+      },
+      {
+        "flag": "cursor",
+        "key": "cursor",
+        "in": "query",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "path": [
+      "projects",
+      "services",
+      "add"
+    ],
+    "operationId": "projects.services.add",
+    "summary": "Add a service to a project",
+    "description": "A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. Only servers, load balancers, managed databases, Object Storage and Truo Deploy can join a project; any other service answers `not_found`. The service itself is not touched.",
+    "danger": "reversible",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:write",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [
+      {
+        "label": "project_id",
+        "in": "path",
+        "key": "id",
+        "required": true
+      },
+      {
+        "label": "service_id",
+        "in": "path",
+        "key": "service_id",
+        "required": true
+      }
+    ],
+    "flags": []
+  },
+  {
+    "path": [
+      "projects",
+      "services",
+      "remove"
+    ],
+    "operationId": "projects.services.remove",
+    "summary": "Take a service out of a project",
+    "description": "The service stays as it is, in no project. A service that is not in the project is not an error.",
+    "danger": "reversible",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:write",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [
+      {
+        "label": "project_id",
+        "in": "path",
+        "key": "id",
+        "required": true
+      },
+      {
+        "label": "service_id",
+        "in": "path",
+        "key": "service_id",
+        "required": true
+      }
+    ],
+    "flags": []
+  },
+  {
+    "path": [
+      "projects",
+      "unassigned"
+    ],
+    "operationId": "projects.unassigned.list",
+    "summary": "List the services that are in no project",
+    "description": "Services of the account that can join a project and are in none: servers, load balancers, managed databases, Object Storage and Truo Deploy. Other products cannot join a project.",
+    "danger": "none",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:read",
+    "bodyRequired": false,
+    "freeformBody": false,
+    "positionals": [],
+    "flags": [
+      {
+        "flag": "limit",
+        "key": "limit",
+        "in": "query",
+        "type": "string",
+        "required": false
+      },
+      {
+        "flag": "cursor",
+        "key": "cursor",
+        "in": "query",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "path": [
+      "projects",
+      "update"
+    ],
+    "operationId": "projects.update",
+    "summary": "Rename a project or change its description",
+    "description": "",
+    "danger": "reversible",
+    "longRunning": false,
+    "deprecated": false,
+    "scope": "projects:write",
+    "bodyRequired": true,
+    "freeformBody": false,
+    "positionals": [
+      {
+        "label": "project_id",
+        "in": "path",
+        "key": "id",
+        "required": true
+      }
+    ],
+    "flags": [
+      {
+        "flag": "name",
+        "key": "name",
+        "in": "body",
+        "type": "string",
+        "required": false,
+        "description": "Unique in the account. Up to 60 characters."
+      },
+      {
+        "flag": "description",
+        "key": "description",
+        "in": "body",
+        "type": "string",
+        "required": false,
+        "description": "Up to 280 characters. `null` or `\"\"` clears it."
       }
     ]
   },

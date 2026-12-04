@@ -219,6 +219,19 @@ export const TOOLSETS: Record<string, McpToolsetSpec> = {
       "products_list": {"operationId":"orders.products.list","summary":"List the products this account can order","danger":"none","readonly":true,"scope":"orders:read","longRunning":false,"pathParams":[],"queryParams":[{"name":"limit","required":false,"schema":{"type":"string","description":"1–100. Defaults to 25.","example":"25"}},{"name":"cursor","required":false,"schema":{"type":"string","description":"Opaque cursor from `next_cursor`."}},{"name":"family","required":false,"schema":{"type":"string","description":"Only products of this family (`wordpress`, `vps`, `dbaas`, `dns`, …).","example":"wordpress"}}],"bodySchema":null,"bodyRequired":false},
     },
   },
+  "projects": {
+    tool: "truo_projects",
+    actions: {
+      "create": {"operationId":"projects.create","summary":"Create a project","danger":"reversible","readonly":false,"scope":"projects:write","longRunning":false,"pathParams":[],"queryParams":[],"bodySchema":{"$ref":"#/components/schemas/CreateProject"},"bodyRequired":true},
+      "delete": {"operationId":"projects.delete","summary":"Delete an empty project","danger":"reversible","readonly":false,"scope":"projects:write","longRunning":false,"pathParams":["id"],"queryParams":[],"bodySchema":null,"bodyRequired":false},
+      "get": {"operationId":"projects.get","summary":"Get a project","danger":"none","readonly":true,"scope":"projects:read","longRunning":false,"pathParams":["id"],"queryParams":[],"bodySchema":null,"bodyRequired":false},
+      "list": {"operationId":"projects.list","summary":"List the account's projects","danger":"none","readonly":true,"scope":"projects:read","longRunning":false,"pathParams":[],"queryParams":[{"name":"limit","required":false,"schema":{"type":"string","description":"1–100. Defaults to 25.","example":"25"}},{"name":"cursor","required":false,"schema":{"type":"string","description":"Opaque cursor from `next_cursor`."}}],"bodySchema":null,"bodyRequired":false},
+      "services_add": {"operationId":"projects.services.add","summary":"Add a service to a project","danger":"reversible","readonly":false,"scope":"projects:write","longRunning":false,"pathParams":["id","service_id"],"queryParams":[],"bodySchema":null,"bodyRequired":false},
+      "services_remove": {"operationId":"projects.services.remove","summary":"Take a service out of a project","danger":"reversible","readonly":false,"scope":"projects:write","longRunning":false,"pathParams":["id","service_id"],"queryParams":[],"bodySchema":null,"bodyRequired":false},
+      "unassigned": {"operationId":"projects.unassigned.list","summary":"List the services that are in no project","danger":"none","readonly":true,"scope":"projects:read","longRunning":false,"pathParams":[],"queryParams":[{"name":"limit","required":false,"schema":{"type":"string","description":"1–100. Defaults to 25.","example":"25"}},{"name":"cursor","required":false,"schema":{"type":"string","description":"Opaque cursor from `next_cursor`."}}],"bodySchema":null,"bodyRequired":false},
+      "update": {"operationId":"projects.update","summary":"Rename a project or change its description","danger":"reversible","readonly":false,"scope":"projects:write","longRunning":false,"pathParams":["id"],"queryParams":[],"bodySchema":{"$ref":"#/components/schemas/UpdateProject"},"bodyRequired":true},
+    },
+  },
   "serverless": {
     tool: "truo_serverless",
     actions: {

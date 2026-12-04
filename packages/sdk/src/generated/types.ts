@@ -6,7 +6,7 @@
 // of truth), regenerate the spec there, 'bun run sync:spec' here, then 'bun run gen'.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Contract types for `api.truo.cloud/v1` (OpenAPI 1.15.0). */
+/** Contract types for `api.truo.cloud/v1` (OpenAPI 1.17.0). */
 
 export type Capabilities = {
   object: "capabilities";
@@ -367,8 +367,14 @@ export type VpsBackupList = {
 export type DnsZone = {
   object: "dns_zone";
   id: string;
-  /** The service backing the zone. For billing and support only. */
-  service: string;
+  /**
+   * The DNS service backing the zone, for billing and support. `null` when the zone belongs to a domain registered in the account with DNS management (see `domain`).
+   */
+  service: string | null;
+  /**
+   * The registered domain backing the zone when there is no DNS service behind it (DNS management enabled from the domain). `null` when `service` is set.
+   */
+  domain: string | null;
   status: "active" | "pending" | "suspended" | "terminated" | "cancelled" | "fraud" | "unknown";
   record_count: number | null;
   serial: string | null;
@@ -3170,6 +3176,82 @@ export type WebhookDeliveryList = {
   next_cursor: string | null;
 };
 
+/** How many services of each kind the project has. */
+export type ProjectSummary = {
+  server: number;
+  load_balancer: number;
+  database: number;
+  storage: number;
+  deploy: number;
+  other: number;
+};
+
+export type ProjectService = {
+  object: "project_service";
+  /**
+   * The service id. Manage the service from its own family (`/v1/vps/{id}`, `/v1/load-balancers/{id}`...).
+   */
+  id: string;
+  /**
+   * What the service is inside the system: `server` (VPS), `load_balancer`, `database` (managed database), `storage` (Object Storage), `deploy` (Truo Deploy) or `other`.
+   */
+  kind: "server" | "load_balancer" | "database" | "storage" | "deploy" | "other";
+  /** The product's name in the catalog. */
+  name: string | null;
+  /** Domain or hostname of the service. */
+  label: string | null;
+  status: "provisioning" | "active" | "suspended" | "error" | "unknown";
+  /** First public IPv4 of the service, if it has one. */
+  public_ip: string | null;
+  next_due_date: string | null;
+};
+
+export type Project = {
+  object: "project";
+  id: string;
+  name: string;
+  description: string | null;
+  service_count: number;
+  summary: ProjectSummary;
+  services: ProjectService[];
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type ProjectList = {
+  object: "list";
+  data: Project[];
+  has_more: boolean;
+  /**
+   * Pass it as `cursor` for the next page. It is **opaque**: do not build it, do not parse it, and do not store it across versions.
+   */
+  next_cursor: string | null;
+};
+
+export type ProjectServiceList = {
+  object: "list";
+  data: ProjectService[];
+  has_more: boolean;
+  /**
+   * Pass it as `cursor` for the next page. It is **opaque**: do not build it, do not parse it, and do not store it across versions.
+   */
+  next_cursor: string | null;
+};
+
+export type CreateProject = {
+  /** Unique in the account. Up to 60 characters. */
+  name: string;
+  /** Up to 280 characters. `null` or `""` clears it. */
+  description?: string | null;
+};
+
+export type UpdateProject = {
+  /** Unique in the account. Up to 60 characters. */
+  name?: string;
+  /** Up to 280 characters. `null` or `""` clears it. */
+  description?: string | null;
+};
+
 /** Query parameters of `GET /v1/api-keys`. */
 export type ApiKeysListQuery = {
   limit?: string;
@@ -3693,6 +3775,18 @@ export type OrdersProductsListQuery = {
   limit?: string;
   cursor?: string;
   family?: string;
+};
+
+/** Query parameters of `GET /v1/projects`. */
+export type ProjectsListQuery = {
+  limit?: string;
+  cursor?: string;
+};
+
+/** Query parameters of `GET /v1/projects/unassigned`. */
+export type ProjectsUnassignedListQuery = {
+  limit?: string;
+  cursor?: string;
 };
 
 /** Query parameters of `GET /v1/serverless/cron/availability`. */

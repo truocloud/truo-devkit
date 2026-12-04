@@ -1911,6 +1911,90 @@ export function createResources(call: Call, paginate: Paginate) {
           ),
       },
     },
+    projects: {
+      /**
+       * Create a project
+       * The name is unique in the account. An account can have up to 50 projects (`project_limit_reached`).
+       * 
+       * Scope: `projects:write`
+       */
+      create: (body: T.CreateProject, params?: RequestOptions) =>
+        call<T.Project>("projects.create", { path: undefined, body: body, queryKeys: undefined, params }),
+      /**
+       * Delete an empty project
+       * Only a project without services can be deleted (`resource_not_empty` otherwise). Deleting a project never touches a service.
+       * 
+       * Scope: `projects:write`
+       */
+      delete: (id: string, params?: RequestOptions) =>
+        call<void>("projects.delete", { path: { id }, body: undefined, queryKeys: undefined, params }),
+      /**
+       * Get a project
+       * 
+       * Scope: `projects:read`
+       */
+      get: (id: string, params?: RequestOptions) =>
+        call<T.Project>("projects.get", { path: { id }, body: undefined, queryKeys: undefined, params }),
+      /**
+       * List the account's projects
+       * Every project with its services. A credential restricted to some services (service allowlist or per-service permissions) sees an empty list.
+       * 
+       * Scope: `projects:read`
+       */
+      list: (params?: T.ProjectsListQuery & RequestOptions) =>
+        call<T.ProjectList>("projects.list", { path: undefined, body: undefined, queryKeys: ["limit", "cursor"], params }),
+      /**
+       * Iterates **all** pages of `projects.list`, following the cursor on its own.
+       * A `for await` over this never drops results by forgetting `next_cursor`.
+       */
+      listAll: (params?: T.ProjectsListQuery & RequestOptions) =>
+        paginate<T.Project>(
+          "projects.list", { path: undefined, queryKeys: ["limit", "cursor"], params },
+        ),
+      services: {
+        /**
+         * Add a service to a project
+         * A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. Only servers, load balancers, managed databases, Object Storage and Truo Deploy can join a project; any other service answers `not_found`. The service itself is not touched.
+         * 
+         * Scope: `projects:write`
+         */
+        add: (id: string, serviceId: string, params?: RequestOptions) =>
+          call<T.Project>("projects.services.add", { path: { id, service_id: serviceId }, body: undefined, queryKeys: undefined, params }),
+        /**
+         * Take a service out of a project
+         * The service stays as it is, in no project. A service that is not in the project is not an error.
+         * 
+         * Scope: `projects:write`
+         */
+        remove: (id: string, serviceId: string, params?: RequestOptions) =>
+          call<T.Project>("projects.services.remove", { path: { id, service_id: serviceId }, body: undefined, queryKeys: undefined, params }),
+      },
+      unassigned: {
+        /**
+         * List the services that are in no project
+         * Services of the account that can join a project and are in none: servers, load balancers, managed databases, Object Storage and Truo Deploy. Other products cannot join a project.
+         * 
+         * Scope: `projects:read`
+         */
+        list: (params?: T.ProjectsUnassignedListQuery & RequestOptions) =>
+          call<T.ProjectServiceList>("projects.unassigned.list", { path: undefined, body: undefined, queryKeys: ["limit", "cursor"], params }),
+        /**
+         * Iterates **all** pages of `projects.unassigned.list`, following the cursor on its own.
+         * A `for await` over this never drops results by forgetting `next_cursor`.
+         */
+        listAll: (params?: T.ProjectsUnassignedListQuery & RequestOptions) =>
+          paginate<T.ProjectService>(
+            "projects.unassigned.list", { path: undefined, queryKeys: ["limit", "cursor"], params },
+          ),
+      },
+      /**
+       * Rename a project or change its description
+       * 
+       * Scope: `projects:write`
+       */
+      update: (id: string, body: T.UpdateProject, params?: RequestOptions) =>
+        call<T.Project>("projects.update", { path: { id }, body: body, queryKeys: undefined, params }),
+    },
     serverless: {
       cron: {
         availability: {

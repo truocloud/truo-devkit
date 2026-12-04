@@ -166,6 +166,7 @@ const TAG_ORDER = [
   "Meta",
   "Account",
   "Services",
+  "Projects",
   "VPS",
   "DNS",
   "DBaaS",
