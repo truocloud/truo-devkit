@@ -12290,7 +12290,7 @@
               "deploy",
               "other"
             ],
-            "description": "What the service is inside the system: `server` (VPS), `load_balancer`, `database` (managed database), `storage` (Object Storage), `deploy` (Truo Deploy) or `other`."
+            "description": "What the service is inside the system: `server` (VPS), `load_balancer`, `database` (managed database), `storage` (Object Storage), `deploy` (Truo Deploy) or `other` (any other service the platform runs, such as Mail Gateway or serverless)."
           },
           "name": {
             "type": [
@@ -50191,7 +50191,7 @@
       "get": {
         "operationId": "projects.unassigned.list",
         "summary": "List the services that are in no project",
-        "description": "Services of the account that can join a project and are in none: servers, load balancers, managed databases, Object Storage and Truo Deploy. Other products cannot join a project.",
+        "description": "Services of the account that can join a project and are in none. Every service the platform runs can join (servers, load balancers, managed databases, Object Storage, Truo Deploy, and the rest as `other`); hosting accounts and domains cannot.",
         "tags": [
           "Projects"
         ],
@@ -50695,7 +50695,7 @@
       "put": {
         "operationId": "projects.services.add",
         "summary": "Add a service to a project",
-        "description": "A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. Only servers, load balancers, managed databases, Object Storage and Truo Deploy can join a project; any other service answers `not_found`. The service itself is not touched.",
+        "description": "A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. A service that cannot join a project (a hosting account, for example) answers `not_found`, the same as a missing one. The service itself is not touched.",
         "tags": [
           "Projects"
         ],

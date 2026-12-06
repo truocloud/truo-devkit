@@ -1954,7 +1954,7 @@ export function createResources(call: Call, paginate: Paginate) {
       services: {
         /**
          * Add a service to a project
-         * A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. Only servers, load balancers, managed databases, Object Storage and Truo Deploy can join a project; any other service answers `not_found`. The service itself is not touched.
+         * A service belongs to one project at most: if it is in another project of the account, it **moves**. Repeating the call changes nothing. A service that cannot join a project (a hosting account, for example) answers `not_found`, the same as a missing one. The service itself is not touched.
          * 
          * Scope: `projects:write`
          */
@@ -1972,7 +1972,7 @@ export function createResources(call: Call, paginate: Paginate) {
       unassigned: {
         /**
          * List the services that are in no project
-         * Services of the account that can join a project and are in none: servers, load balancers, managed databases, Object Storage and Truo Deploy. Other products cannot join a project.
+         * Services of the account that can join a project and are in none. Every service the platform runs can join (servers, load balancers, managed databases, Object Storage, Truo Deploy, and the rest as `other`); hosting accounts and domains cannot.
          * 
          * Scope: `projects:read`
          */

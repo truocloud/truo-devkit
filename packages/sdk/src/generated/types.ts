@@ -3193,7 +3193,7 @@ export type ProjectService = {
    */
   id: string;
   /**
-   * What the service is inside the system: `server` (VPS), `load_balancer`, `database` (managed database), `storage` (Object Storage), `deploy` (Truo Deploy) or `other`.
+   * What the service is inside the system: `server` (VPS), `load_balancer`, `database` (managed database), `storage` (Object Storage), `deploy` (Truo Deploy) or `other` (any other service the platform runs, such as Mail Gateway or serverless).
    */
   kind: "server" | "load_balancer" | "database" | "storage" | "deploy" | "other";
   /** The product's name in the catalog. */
