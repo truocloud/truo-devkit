@@ -11785,7 +11785,7 @@
             "minLength": 1,
             "maxLength": 64,
             "description": "Validated **before** the order is created: an invalid code is `invalid_promocode`, never an unexpected price.",
-            "example": "HAZTAP2026"
+            "example": "WELCOME10"
           },
           "payment_method": {
             "type": "string",
