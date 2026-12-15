@@ -1,0 +1,14 @@
+{
+  "name": "@truocloud/mcp-remote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote TruoCloud MCP server (Streamable HTTP): the same catalog and guards as `truo mcp serve`, for many principals",
+  "license": "MIT",
+  "type": "module",
+  "//deps": "Zero dependencies, like the CLI: the server is the CLI's MCP module behind a listener.",
+  "dependencies": {},
+  "scripts": {
+    "start": "bun src/index.ts",
+    "test": "bun test"
+  }
+}

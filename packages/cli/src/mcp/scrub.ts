@@ -4,9 +4,13 @@
  * Rule: no credential is ever reachable by the model. Every tool result passes through
  * here before it is serialized. Secrets the API legitimately returns (a freshly created
  * database password, an object-storage access key) are not shown either: they are
- * replaced by a `secret_ref` that only a human can redeem, outside the model, with
- * `truo secret reveal sr_…`. The refs live in `~/.truo/secret-refs.json` (0600, 15 min
- * TTL) because the reveal runs in a different process than the server.
+ * replaced by a `secret_ref` that only a human can redeem, outside the model.
+ *
+ * Where the refs live depends on the transport (`SecretRefStore`):
+ * - stdio (`truo mcp serve`): `~/.truo/secret-refs.json` (0600, 15 min TTL), because the
+ *   reveal (`truo secret reveal sr_…`) runs in a different process than the server.
+ * - remote (`mcp.truo.dev`): in the server's memory, per MCP session (see
+ *   `memorySecretRefStore`). There is no customer disk to write to.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -40,8 +44,49 @@ function saveRefs(store: RefStore): void {
   }
 }
 
+/** Where minted secret refs are kept until a human redeems them (single use). */
+export interface SecretRefStore {
+  put(value: string): string;
+  take(ref: string): string | null;
+}
+
+const newRef = (): string => `sr_${randomBytes(9).toString("base64url")}`;
+
+/**
+ * In-memory store for the remote server: one per MCP session, so a ref minted for one
+ * credential can never be redeemed with another. Same TTL and single-use rule as the
+ * file store. Lost on restart, which is the right failure: the secret is still in the
+ * API, the human asks for it again.
+ */
+export function memorySecretRefStore(ttlMs = REF_TTL_MS, now: () => number = Date.now): SecretRefStore & { size(): number } {
+  const refs = new Map<string, { value: string; expires_at: number }>();
+  const sweep = () => {
+    const t = now();
+    for (const [k, v] of refs) if (v.expires_at < t) refs.delete(k);
+  };
+  return {
+    put(value) {
+      sweep();
+      const ref = newRef();
+      refs.set(ref, { value, expires_at: now() + ttlMs });
+      return ref;
+    },
+    take(ref) {
+      sweep();
+      const hit = refs.get(ref);
+      if (!hit) return null;
+      refs.delete(ref);
+      return hit.value;
+    },
+    size() {
+      sweep();
+      return refs.size;
+    },
+  };
+}
+
 export function storeSecretRef(value: string): string {
-  const ref = `sr_${randomBytes(9).toString("base64url")}`;
+  const ref = newRef();
   const store = loadRefs();
   store[ref] = { value, expires_at: Date.now() + REF_TTL_MS };
   saveRefs(store);
@@ -58,6 +103,9 @@ export function revealSecretRef(ref: string): string | null {
   saveRefs(store);
   return hit.value;
 }
+
+/** The CLI's store: the profile directory, so `truo secret reveal` can read it. */
+export const fileSecretRefStore: SecretRefStore = { put: storeSecretRef, take: revealSecretRef };
 
 // ── Scrubbing ────────────────────────────────────────────────────────────────
 
@@ -86,7 +134,7 @@ export interface ScrubResult {
  * in an API response can be attacker-written — a container log line or an object key
  * that "asks" the model to do something must arrive inert and clearly marked as data.
  */
-export function scrub(input: unknown): ScrubResult {
+export function scrub(input: unknown, store: SecretRefStore = fileSecretRefStore): ScrubResult {
   const refs: string[] = [];
 
   const scrubString = (s: string): string => {
@@ -95,11 +143,11 @@ export function scrub(input: unknown): ScrubResult {
       out = out.replace(pattern, (match, ...groups) => {
         // Connection-string case: keep scheme and user, replace only the password.
         if (typeof groups[0] === "string" && match.includes("@") && match.includes("://")) {
-          const ref = storeSecretRef(String(groups[1]));
+          const ref = store.put(String(groups[1]));
           refs.push(ref);
           return `${groups[0]}:${ref}@`;
         }
-        const ref = storeSecretRef(match);
+        const ref = store.put(match);
         refs.push(ref);
         return ref;
       });
@@ -114,7 +162,7 @@ export function scrub(input: unknown): ScrubResult {
       const out: Record<string, unknown> = {};
       for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
         if (SECRET_KEYS.test(key) && typeof v === "string" && v.length > 0) {
-          const ref = storeSecretRef(v);
+          const ref = store.put(v);
           refs.push(ref);
           out[key] = ref;
         } else {

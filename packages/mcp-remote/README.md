@@ -1,0 +1,44 @@
+# @truocloud/mcp-remote
+
+The remote TruoCloud MCP server, published at `https://mcp.truo.dev/mcp` (MCP Streamable
+HTTP). It has the same tools and the same guards as `truo mcp serve`:
+
+- Read-only by default; writes only with `?allow=`, and only for scopes the credential holds.
+- Destructive actions take two calls, and the confirmation is bound to the exact arguments
+  and to the principal.
+- Credentials in results come back as single-use `secret_ref`s that the model cannot redeem.
+- No tool takes an account id: the credential decides the tenant.
+
+The server lives in `packages/cli/src/mcp/http.ts`; this package is only the process around it.
+
+## Connect
+
+```
+URL:    https://mcp.truo.dev/mcp            (read-only)
+        https://mcp.truo.dev/mcp?allow=dns:write,caas:write
+Auth:   Authorization: Bearer <API key with account:read + what the agent needs>
+```
+
+Standard MCP clients that speak OAuth will discover the authorization server by themselves,
+once it supports the flow described in [AUTH-DESIGN.md](AUTH-DESIGN.md).
+
+## Run
+
+```bash
+bun packages/mcp-remote/src/index.ts       # PORT, MCP_PUBLIC_URL, TRUO_API_BASE_URL, MCP_AUTH_SERVERS, MCP_ALLOWED_ORIGINS
+docker build -f packages/mcp-remote/Dockerfile -t truo-mcp-remote .
+```
+
+The server has no credential of its own and refuses to start if `TRUO_TOKEN` is set.
+Sessions live in memory: run one replica, or keep requests sticky by `Mcp-Session-Id`.
+
+## Endpoints
+
+| Path | What |
+|---|---|
+| `POST /mcp` | JSON-RPC messages (`initialize` opens a session and returns `Mcp-Session-Id`) |
+| `DELETE /mcp` | Ends the session |
+| `GET /mcp` | 405: there is no server-initiated stream |
+| `POST /mcp/secret-refs/reveal` | `{"ref":"sr_…"}` with the same Bearer and session: reveals a secret once (for the human, never an MCP tool) |
+| `GET /.well-known/oauth-protected-resource` | RFC 9728 metadata |
+| `GET /health` | Liveness and open sessions |

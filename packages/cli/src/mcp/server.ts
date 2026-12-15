@@ -19,7 +19,7 @@ import type { JsonSchema } from "../../../openapi/src/index.ts";
 import { buildCatalog, catalogFingerprint, type ExposedAction, type ExposedTool, type SessionOptions } from "./catalog.ts";
 import { mintConfirmationToken, verifyConfirmationToken } from "./confirm.ts";
 import { RPC, RpcError, type MethodHandler } from "./rpc.ts";
-import { scrub, wrapUntrusted } from "./scrub.ts";
+import { fileSecretRefStore, scrub, wrapUntrusted, type SecretRefStore } from "./scrub.ts";
 
 const PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST_PROTOCOL = "2025-06-18";
@@ -29,7 +29,24 @@ export interface McpSession extends SessionOptions {
   serverVersion: string;
   /** Documentation origin, injected for tests. */
   docsUrl?: string;
+  /** Where secret refs go. Default: the CLI profile file (stdio). The remote server uses memory per session. */
+  secretRefs?: SecretRefStore;
+  /** How a human redeems a ref, told to the model next to the refs. Default: the CLI command. */
+  secretRefNote?: string;
+  /**
+   * Who the server is acting for (remote: account + credential). Mixed into every
+   * confirmation token so a token minted in one principal's session never validates in
+   * another's, even though all sessions share one process key. Absent in stdio, where the
+   * process IS the principal (and tokens stay byte-identical to before).
+   */
+  confirmationSubject?: string;
 }
+
+const DEFAULT_REF_NOTE =
+  "Credentials were replaced by secret_ref values. They are NOT retrievable by you: " +
+  "a human runs `truo secret reveal <ref>` on this machine within 15 minutes.";
+
+const refStore = (session: McpSession): SecretRefStore => session.secretRefs ?? fileSecretRefStore;
 
 interface ToolResult {
   content: { type: "text"; text: string }[];
@@ -66,7 +83,7 @@ const META_TOOLS: MetaTool[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async run(_args, ctx) {
       const res = await ctx.session.client.request("account.get");
-      const { value } = scrub(res.data);
+      const { value } = scrub(res.data, refStore(ctx.session));
       return asResult({
         account: value,
         session: {
@@ -99,7 +116,7 @@ const META_TOOLS: MetaTool[] = [
         queryKeys: Object.keys(query),
         params: query,
       });
-      return asResult(scrub(res.data).value);
+      return asResult(scrub(res.data, refStore(ctx.session)).value);
     },
   },
   {
@@ -121,17 +138,17 @@ const META_TOOLS: MetaTool[] = [
       if (args.wait === true) {
         try {
           const op = await ctx.session.client.operations.wait(id, { timeoutMs: 50_000 });
-          return asResult(scrub(op).value);
+          return asResult(scrub(op, refStore(ctx.session)).value);
         } catch (err) {
           if (err instanceof OperationTimeoutError) {
             const op = await ctx.session.client.request("operations.get", { path: { id } });
-            return asResult({ note: "Still running. Call truo_operation again to keep waiting.", operation: scrub(op.data).value });
+            return asResult({ note: "Still running. Call truo_operation again to keep waiting.", operation: scrub(op.data, refStore(ctx.session)).value });
           }
           throw err;
         }
       }
       const res = await ctx.session.client.request("operations.get", { path: { id } });
-      return asResult(scrub(res.data).value);
+      return asResult(scrub(res.data, refStore(ctx.session)).value);
     },
   },
   {
@@ -291,7 +308,14 @@ async function callFamilyTool(tool: ExposedTool, rawArgs: Record<string, unknown
 
   // The confirmation covers exactly what will run: tool, action, target and params.
   if (action.danger === "destructive") {
-    const fingerprintArgs = { tool: tool.name, action: actionName, service_id: serviceId ?? null, params };
+    const fingerprintArgs = {
+      tool: tool.name,
+      action: actionName,
+      service_id: serviceId ?? null,
+      params,
+      // undefined in stdio: canonicalJson drops it, so local tokens are unchanged.
+      subject: ctx.session.confirmationSubject,
+    };
     const token = rawArgs.confirmation_token;
     if (typeof token !== "string" || token.length === 0) {
       return asResult({
@@ -358,7 +382,7 @@ async function callFamilyTool(tool: ExposedTool, rawArgs: Record<string, unknown
       if (err instanceof OperationTimeoutError) {
         return asResult({
           note: `Still running. Poll it with truo_operation { operation_id: "${op.id}", wait: true }.`,
-          operation: scrub(data).value,
+          operation: scrub(data, refStore(ctx.session)).value,
         });
       }
       if (err instanceof TruoError) return asResult({ error: err.message, code: err.code }, true);
@@ -366,7 +390,7 @@ async function callFamilyTool(tool: ExposedTool, rawArgs: Record<string, unknown
     }
   }
 
-  const { value, refs } = scrub(data);
+  const { value, refs } = scrub(data, refStore(ctx.session));
 
   // Log-like content is attacker-writable free text: it travels in the untrusted
   // envelope, capped, instead of as naked JSON the model might "obey".
@@ -380,9 +404,7 @@ async function callFamilyTool(tool: ExposedTool, rawArgs: Record<string, unknown
     return asResult({
       result: value,
       secret_refs: refs,
-      note:
-        "Credentials were replaced by secret_ref values. They are NOT retrievable by you: " +
-        "a human runs `truo secret reveal <ref>` on this machine within 15 minutes.",
+      note: ctx.session.secretRefNote ?? DEFAULT_REF_NOTE,
     });
   }
   return asResult(value);
@@ -497,7 +519,7 @@ export function createMcpHandlers(session: McpSession): { handlers: Record<strin
       }
       if (uri === "truo://account/services") {
         const res = await session.client.request("services.list", { queryKeys: ["limit"], params: { limit: 100 } });
-        return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(scrub(res.data).value) }] };
+        return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(scrub(res.data, refStore(session)).value) }] };
       }
       throw new RpcError(RPC.INVALID_PARAMS, `Unknown resource: ${uri}`);
     },

@@ -16,6 +16,7 @@ import { buildCatalog, catalogFingerprint } from "./catalog.ts";
 import { canonicalJson, mintConfirmationToken, verifyConfirmationToken } from "./confirm.ts";
 import { serveRpc } from "./rpc.ts";
 import { createMcpHandlers } from "./server.ts";
+import { createRemoteMcp, type RemoteMcp } from "./http.ts";
 
 beforeAll(() => {
   process.env["TRUO_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "truo-mcp-test-"));
@@ -188,22 +189,72 @@ async function rpcRoundTrip(handlers: Record<string, (p: unknown) => unknown>, m
     .map((l: string) => JSON.parse(l));
 }
 
-describe("mcp server", () => {
+/**
+ * The same suite runs over both transports. Over HTTP the session is opened through
+ * the real `initialize` path (credential verification, `?allow=` narrowing, session id),
+ * with a credential whose scopes cover what the test asks for.
+ */
+type Transport = "stdio" | "http";
+
+async function httpRoundTrip(
+  remote: RemoteMcp,
+  state: { sessionId: string | null },
+  allow: string[],
+  messages: unknown[],
+): Promise<unknown[]> {
+  const url = `https://mcp.example.test/mcp${allow.length ? `?allow=${allow.join(",")}` : ""}`;
+  const post = (body: unknown, withSession: boolean) =>
+    remote.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer tc_test_fakefakefakefake",
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(withSession && state.sessionId ? { "mcp-session-id": state.sessionId } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  const out: unknown[] = [];
+  for (const msg of messages) {
+    const isInit = (msg as { method?: string }).method === "initialize";
+    if (!isInit && !state.sessionId) {
+      const init = await post({ jsonrpc: "2.0", id: "init", method: "initialize", params: {} }, false);
+      state.sessionId = init.headers.get("mcp-session-id");
+    }
+    const res = await post(msg, !isInit);
+    if (isInit) state.sessionId = res.headers.get("mcp-session-id");
+    if (res.status === 202) continue;
+    out.push(await res.json());
+  }
+  return out;
+}
+
+describe.each(["stdio", "http"] as Transport[])("mcp server over %s", (transport) => {
   const makeHandlers = (responses?: Record<string, unknown>, allow: string[] = []) => {
     const { client, calls } = fakeSession(responses);
-    const { handlers, context } = createMcpHandlers({
-      client,
-      allow,
-      toolsets: [],
-      entitled: null,
+    if (transport === "stdio") {
+      const { handlers } = createMcpHandlers({ client, allow, toolsets: [], entitled: null, serverVersion: "0.0.0-test" });
+      return { calls, roundTrip: (messages: unknown[]) => rpcRoundTrip(handlers, messages) };
+    }
+    const remote = createRemoteMcp({
+      verify: async () => ({
+        client,
+        principal: { accountId: "acct_1", credentialId: "key_1", credentialType: "api_key", scopes: allow },
+      }),
+      resourceUrl: "https://mcp.example.test/mcp",
+      authorizationServers: ["https://idp.example.test"],
       serverVersion: "0.0.0-test",
+      probe: async () => null,
     });
-    return { handlers, context, calls };
+    const state = { sessionId: null as string | null };
+    return { calls, roundTrip: (messages: unknown[]) => httpRoundTrip(remote, state, allow, messages) };
   };
 
   test("initialize negotiates the protocol and declares the session mode", async () => {
-    const { handlers } = makeHandlers();
-    const [res] = (await rpcRoundTrip(handlers, [
+    const { roundTrip } = makeHandlers();
+    const [res] = (await roundTrip([
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
     ])) as [{ result: { protocolVersion: string; instructions: string } }];
     expect(res.result.protocolVersion).toBe("2025-03-26");
@@ -211,8 +262,8 @@ describe("mcp server", () => {
   });
 
   test("notifications get no response; unknown methods get METHOD_NOT_FOUND", async () => {
-    const { handlers } = makeHandlers();
-    const out = (await rpcRoundTrip(handlers, [
+    const { roundTrip } = makeHandlers();
+    const out = (await roundTrip([
       { jsonrpc: "2.0", method: "notifications/initialized" },
       { jsonrpc: "2.0", id: 2, method: "nope/nope" },
     ])) as { id: number; error?: { code: number } }[];
@@ -221,8 +272,8 @@ describe("mcp server", () => {
   });
 
   test("tools/list includes the meta-tools and only exposed families", async () => {
-    const { handlers } = makeHandlers();
-    const [res] = (await rpcRoundTrip(handlers, [{ jsonrpc: "2.0", id: 1, method: "tools/list" }])) as [
+    const { roundTrip } = makeHandlers();
+    const [res] = (await roundTrip([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])) as [
       { result: { tools: { name: string }[] } },
     ];
     const names = res.result.tools.map((t) => t.name);
@@ -232,8 +283,8 @@ describe("mcp server", () => {
   });
 
   test("unknown action returns the list of valid ones instead of guess-fuel", async () => {
-    const { handlers } = makeHandlers();
-    const [res] = (await rpcRoundTrip(handlers, [
+    const { roundTrip } = makeHandlers();
+    const [res] = (await roundTrip([
       { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "truo_vps", arguments: { action: "explode" } } },
     ])) as [{ result: { isError?: boolean; content: { text: string }[] } }];
     expect(res.result.isError).toBe(true);
@@ -241,8 +292,8 @@ describe("mcp server", () => {
   });
 
   test("unknown param names the valid ones", async () => {
-    const { handlers } = makeHandlers();
-    const [res] = (await rpcRoundTrip(handlers, [
+    const { roundTrip } = makeHandlers();
+    const [res] = (await roundTrip([
       {
         jsonrpc: "2.0",
         id: 1,
@@ -255,7 +306,7 @@ describe("mcp server", () => {
   });
 
   test("destructive actions take two calls, and the token is bound to the args", async () => {
-    const { handlers, calls } = makeHandlers({}, ["vps:write"]);
+    const { roundTrip, calls } = makeHandlers({}, ["vps:write"]);
     const call = (args: Record<string, unknown>) => ({
       jsonrpc: "2.0",
       id: 1,
@@ -279,20 +330,20 @@ describe("mcp server", () => {
     }
     const base = { action: destructive!.action, service_id: "svc_1", params };
 
-    const [first] = (await rpcRoundTrip(handlers, [call(base)])) as [{ result: { content: { text: string }[] } }];
+    const [first] = (await roundTrip([call(base)])) as [{ result: { content: { text: string }[] } }];
     const parsed = JSON.parse(first.result.content[0]!.text) as { status: string; confirmation_token: string };
     expect(parsed.status).toBe("confirmation_required");
     expect(calls.length).toBe(0); // nothing executed
 
     // Tampered args with the same token: refused.
-    const [tampered] = (await rpcRoundTrip(handlers, [
+    const [tampered] = (await roundTrip([
       call({ ...base, service_id: "svc_2", confirmation_token: parsed.confirmation_token }),
     ])) as [{ result: { isError?: boolean } }];
     expect(tampered.result.isError).toBe(true);
     expect(calls.length).toBe(0);
 
     // Exact args with the token: executes.
-    const [ok] = (await rpcRoundTrip(handlers, [
+    const [ok] = (await roundTrip([
       call({ ...base, confirmation_token: parsed.confirmation_token }),
     ])) as [{ result: { isError?: boolean } }];
     expect(ok.result.isError).toBeUndefined();
@@ -300,10 +351,10 @@ describe("mcp server", () => {
   });
 
   test("results pass through the scrubber", async () => {
-    const { handlers } = makeHandlers({
+    const { roundTrip } = makeHandlers({
       "vps.get": { object: "vps", id: "svc_1", password: "topsecret" },
     });
-    const [res] = (await rpcRoundTrip(handlers, [
+    const [res] = (await roundTrip([
       {
         jsonrpc: "2.0",
         id: 1,
