@@ -23,6 +23,8 @@ import { fileSecretRefStore, scrub, wrapUntrusted, type SecretRefStore } from ".
 
 const PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST_PROTOCOL = "2025-06-18";
+/** Key of the per-action classification in a family tool's `_meta` (readonly, danger, scope of each action). */
+export const ACTIONS_META_KEY = "dev.truo/actions";
 
 export interface McpSession extends SessionOptions {
   client: TruoClient;
@@ -448,10 +450,30 @@ export function createMcpHandlers(session: McpSession): { handlers: Record<strin
   );
   const context: McpContext = { session, tools, fingerprint };
 
+  // Each family tool carries several actions with different risk (read, write, destructive), so the tool-level
+  // annotations can only describe the whole: read-only when every action is, destructive when any is. The
+  // per-action truth travels in `_meta` (`dev.truo/actions`) so an agent client can classify each CALL by its
+  // `action` argument instead of asking a person before every read.
   const listTools = () => ({
     tools: [
-      ...META_TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-      ...[...tools.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+      ...META_TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: true } })),
+      ...[...tools.values()].map((t) => {
+        const actions = [...t.actions.values()];
+        const readOnly = actions.every((a) => a.readonly);
+        return {
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+          annotations: readOnly
+            ? { readOnlyHint: true }
+            : { readOnlyHint: false, destructiveHint: actions.some((a) => a.danger === "destructive") },
+          _meta: {
+            [ACTIONS_META_KEY]: Object.fromEntries(
+              actions.map((a) => [a.action, { readonly: a.readonly, danger: a.danger, scope: a.scope }]),
+            ),
+          },
+        };
+      }),
     ],
   });
 

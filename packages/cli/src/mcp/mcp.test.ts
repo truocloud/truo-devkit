@@ -282,6 +282,21 @@ describe.each(["stdio", "http"] as Transport[])("mcp server over %s", (transport
     expect(names).toContain("truo_vps");
   });
 
+  test("tools/list classifies each action in _meta, and annotates the tool as a whole", async () => {
+    const { roundTrip } = makeHandlers();
+    const [res] = (await roundTrip([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])) as [
+      { result: { tools: { name: string; annotations?: Record<string, boolean>; _meta?: Record<string, Record<string, { readonly: boolean; danger: string }>> }[] } },
+    ];
+    const whoami = res.result.tools.find((t) => t.name === "truo_whoami")!;
+    expect(whoami.annotations).toEqual({ readOnlyHint: true });
+    for (const t of res.result.tools.filter((x) => x._meta)) {
+      const actions = Object.values(t._meta!["dev.truo/actions"]!);
+      expect(actions.length).toBeGreaterThan(0);
+      expect(t.annotations!.readOnlyHint).toBe(actions.every((a) => a.readonly));
+      if (!t.annotations!.readOnlyHint) expect(t.annotations!.destructiveHint).toBe(actions.some((a) => a.danger === "destructive"));
+    }
+  });
+
   test("unknown action returns the list of valid ones instead of guess-fuel", async () => {
     const { roundTrip } = makeHandlers();
     const [res] = (await roundTrip([

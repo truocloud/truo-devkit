@@ -21,6 +21,10 @@
       "name": "@truocloud/codegen",
       "version": "0.0.0",
     },
+    "packages/mcp-remote": {
+      "name": "@truocloud/mcp-remote",
+      "version": "0.1.0",
+    },
     "packages/openapi": {
       "name": "@truocloud/openapi",
       "version": "0.1.0",
@@ -34,6 +38,8 @@
     "@truocloud/cli": ["@truocloud/cli@workspace:packages/cli"],
 
     "@truocloud/codegen": ["@truocloud/codegen@workspace:packages/codegen"],
+
+    "@truocloud/mcp-remote": ["@truocloud/mcp-remote@workspace:packages/mcp-remote"],
 
     "@truocloud/openapi": ["@truocloud/openapi@workspace:packages/openapi"],
 
