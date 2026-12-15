@@ -1,0 +1,38 @@
+# Swarm stack of the remote MCP server (https://mcp.truo.dev/mcp).
+#
+#   docker build -f packages/mcp-remote/Dockerfile -t truo-mcp-remote:<sha> .
+#   MCP_IMAGE=truo-mcp-remote:<sha> docker stack deploy -c packages/mcp-remote/deploy/docker-compose.yml mcp-truo
+#
+# One replica on purpose: sessions and the confirmation key live in memory.
+# No credential of its own: it always acts with the caller's Bearer (TRUO_TOKEN must never be set).
+# TRAEFIK_NETWORK is the external overlay where the host's Traefik lives.
+services:
+  mcp:
+    image: "${MCP_IMAGE:-truo-mcp-remote:latest}"
+    environment:
+      PORT: "8080"
+      MCP_PUBLIC_URL: "https://${MCP_HOST:-mcp.truo.dev}/mcp"
+      TRUO_API_BASE_URL: "${TRUO_API_BASE_URL:-https://api.truo.cloud}"
+      MCP_ALLOWED_ORIGINS: "${MCP_ALLOWED_ORIGINS:-}"
+    networks:
+      - edge
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=${TRAEFIK_NETWORK:-redmasiva}
+        - traefik.http.routers.truo-mcp.rule=Host(`${MCP_HOST:-mcp.truo.dev}`)
+        - traefik.http.routers.truo-mcp.entrypoints=websecure
+        - traefik.http.routers.truo-mcp.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.truo-mcp.service=truo-mcp
+        - traefik.http.services.truo-mcp.loadbalancer.server.port=8080
+
+networks:
+  edge:
+    name: ${TRAEFIK_NETWORK:-redmasiva}
+    external: true
