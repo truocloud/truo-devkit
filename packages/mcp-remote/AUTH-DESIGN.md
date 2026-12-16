@@ -1,8 +1,9 @@
 # Remote MCP authorization: design
 
-Status: **proposal**. The MCP side (this repository) is implemented. The two changes
-below, one in the identity provider (`login.truo.cloud`) and one in the public API
-(`api.truo.cloud`), are not implemented yet.
+Status: **implemented** (2026-12-15). The MCP side (this repository) and the public API
+accept OAuth access tokens issued by `login.truo.cloud` for `https://mcp.truo.dev/mcp`.
+The identity provider side (Change 1) ships with the identity provider; until it is
+live there, only API keys and device-flow sessions reach this server.
 
 ## What works today
 
@@ -21,7 +22,9 @@ What a client can present today:
 | Credential | Works today | Notes |
 |---|---|---|
 | API key (`tc_live_…`) | Yes | Needs `account:read` plus the scopes the agent should have. This is the path for first-party integrations: an app mints a scoped key once (the same way `truo auth login` does) and keeps it server-side. |
-| IdP access token | Only for `account:read` | Today the API gives an IdP token only the scopes needed to create an API key. With such a token the session is identified, but every family call returns 403. |
+| OAuth access token for `https://mcp.truo.dev/mcp` | Yes | The API maps its `truo:*` scopes (never `apikeys:*` or `users:*`, never wildcards) and intersects them with the person's account permissions. `/v1/account` reports it as `type: session` with those scopes. |
+| Device-flow session (no `aud`) | Only for `account:read` | The CLI bootstrap token: identified, read-only; asking for writes is a 403 step-up. |
+| IdP token for another audience | No | The API rejects it (401). |
 
 ## What a standard MCP client needs
 
@@ -34,9 +37,15 @@ MCP clients (desktop assistants, IDEs, agent platforms) discover authorization o
    **Implemented.**
 3. They read the authorization server metadata (RFC 8414), register as a client and run
    authorization code + PKCE with `resource=https://mcp.truo.dev/mcp` (RFC 8707).
-   **Needs the IdP.**
+   **Ships with the IdP.**
 4. They call `mcp.truo.dev` with the access token, and the MCP server calls the API with
-   it. **Needs the API.**
+   it. **Implemented.**
+5. If the connection asks for writes the token does not hold (`?allow=`), the server
+   answers `403` with `WWW-Authenticate: Bearer … error="insufficient_scope",
+   scope="truo:account:read truo:dns:write …"` naming the full set the connection needs,
+   so the client can step up. API keys keep the silent narrowing (keys have no step-up).
+   **Implemented.** The `401` challenges also carry `scope="truo:account:read"`, and the
+   resource metadata lists `scopes_supported` with the `truo:` prefix.
 
 ## Change 1: identity provider (minimal)
 
@@ -62,15 +71,18 @@ MCP clients (desktop assistants, IDEs, agent platforms) discover authorization o
 6. **Lifetimes.** Access token 1 hour. Refresh token rotating, 30 days, revocable from the
    account's security page.
 
-## Change 2: public API (minimal)
+## Change 2: public API (implemented)
 
-In the Bearer authentication, an IdP token that comes back from introspection with
+The audiences the API accepts come from `PUBLIC_API_OAUTH_AUDIENCES` (comma-separated,
+default `https://mcp.truo.dev/mcp`; empty disables OAuth tokens). In the Bearer
+authentication, an IdP token that comes back from introspection with
 `aud == https://mcp.truo.dev/mcp` becomes a principal with:
 
 - `scopes` = the token's `truo:*` scopes, minus the `truo:` prefix, intersected with the
   scopes an API key may hold. That replaces today's fixed "create-a-key" set.
-- `credential.type = "oauth"`, or `"session"` if a new value is too disruptive, with
-  `credential.id` = the token's client id. This makes the audit log show which app acted.
+- `credential.type = "session"` (a new value would ripple through every authorization
+  check). The audit log marks the request `via: oauth` and records the token's client id,
+  so it still shows which app acted.
 - The same human-permission intersection that API keys already go through.
 
 IdP tokens without that audience keep today's behaviour (create-a-key only), so the CLI

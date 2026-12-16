@@ -16,11 +16,19 @@ The server lives in `packages/cli/src/mcp/http.ts`; this package is only the pro
 ```
 URL:    https://mcp.truo.dev/mcp            (read-only)
         https://mcp.truo.dev/mcp?allow=dns:write,caas:write
-Auth:   Authorization: Bearer <API key with account:read + what the agent needs>
+Auth:   Authorization: Bearer <credential with account:read + what the agent needs>
 ```
 
-Standard MCP clients that speak OAuth will discover the authorization server by themselves,
-once it supports the flow described in [AUTH-DESIGN.md](AUTH-DESIGN.md).
+Two credentials work:
+
+- **OAuth access token** from `https://login.truo.cloud` with `resource=https://mcp.truo.dev/mcp`
+  and scopes named `truo:<resource>:<action>` (for example `truo:dns:write`). Standard MCP
+  clients discover it on their own from the `401` and the resource metadata. Asking for
+  writes the token lacks gets a `403 insufficient_scope` naming the scopes to authorize.
+- **API key** (`tc_live_…`), minted once and kept server-side. Asking for more than the key
+  holds is narrowed silently.
+
+Details in [AUTH-DESIGN.md](AUTH-DESIGN.md).
 
 ## Run
 

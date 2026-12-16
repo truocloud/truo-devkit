@@ -78,8 +78,10 @@ export interface ApiVerifierOptions {
 
 /**
  * Verifies a credential by asking the public API who it is. Works with anything the API
- * accepts as a Bearer: `tc_live_…` keys today, and OAuth access tokens from
- * login.truo.cloud once the API grants them scopes (see docs/mcp-remote-auth.md).
+ * accepts as a Bearer: `tc_live_…` keys, and OAuth access tokens from login.truo.cloud
+ * issued for this resource (the API maps their `truo:*` scopes; see
+ * packages/mcp-remote/AUTH-DESIGN.md). An OAuth token comes back as `type: session`
+ * with exactly the scopes the person consented to.
  */
 export function apiCredentialVerifier(options: ApiVerifierOptions = {}): CredentialVerifier {
   return async (token) => {
@@ -118,6 +120,28 @@ export function apiCredentialVerifier(options: ApiVerifierOptions = {}): Credent
 }
 
 // ── Scope narrowing ──────────────────────────────────────────────────────────
+
+/** Prefix of the public API scopes inside an OAuth token from login.truo.cloud. */
+export const OAUTH_SCOPE_PREFIX = "truo:";
+
+/** The scope every credential needs: without it the server cannot tell who it is. */
+export const BASE_SCOPE = "account:read";
+
+/** Scopes as the authorization server names them (`truo:dns:write`). */
+export function oauthScopes(scopes: string[]): string[] {
+  return scopes.map((s) => `${OAUTH_SCOPE_PREFIX}${s}`);
+}
+
+/** Every scope an exposed action can require (read and write), plus `account:read`. */
+function allScopes(): string[] {
+  const out = new Set<string>([BASE_SCOPE]);
+  for (const spec of Object.values(TOOLSETS)) {
+    for (const action of Object.values(spec.actions)) {
+      if (action.scope) out.add(action.scope);
+    }
+  }
+  return [...out].sort();
+}
 
 /** Every write scope an exposed action can require, taken from the generated catalog. */
 function allWriteScopes(): string[] {
@@ -162,6 +186,17 @@ export function parseConnectionParams(url: URL): { requestedAllow: string[]; too
 export function effectiveAllow(requested: string[], credentialScopes: string[]): string[] {
   if (!requested.length) return [];
   return allWriteScopes().filter((scope) => scopeAllowed(scope, requested) && scopeAllowed(scope, credentialScopes));
+}
+
+/**
+ * Write scopes the connection asked for that the credential does not hold. For an API
+ * key this is narrowed silently (keys are minted once, there is no step-up). For an
+ * OAuth/session credential it becomes a 403 `insufficient_scope` naming what is needed,
+ * so a standard MCP client can ask the person to authorize the extra scopes.
+ */
+export function missingAllow(requested: string[], credentialScopes: string[]): string[] {
+  if (!requested.length) return [];
+  return allWriteScopes().filter((scope) => scopeAllowed(scope, requested) && !scopeAllowed(scope, credentialScopes));
 }
 
 // ── Server ───────────────────────────────────────────────────────────────────
@@ -243,9 +278,10 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
 
   const resource = new URL(options.resourceUrl);
   const metadataUrl = `${resource.origin}/.well-known/oauth-protected-resource`;
-  const challenge = (error?: string, description?: string): Record<string, string> => ({
+  const challenge = (error?: string, description?: string, scope?: string[]): Record<string, string> => ({
     "www-authenticate":
       `Bearer resource_metadata="${metadataUrl}"` +
+      (scope?.length ? `, scope="${oauthScopes(scope).join(" ")}"` : "") +
       (error ? `, error="${error}"` : "") +
       (description ? `, error_description="${description.replace(/"/g, "'")}"` : ""),
   });
@@ -259,7 +295,8 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     resource: options.resourceUrl,
     authorization_servers: options.authorizationServers,
     bearer_methods_supported: ["header"],
-    scopes_supported: allWriteScopes(),
+    // Named as the authorization server issues them, so a client can request them as-is.
+    scopes_supported: oauthScopes(allScopes()),
     resource_name: "TruoCloud MCP",
     resource_documentation: options.docsUrl ?? "https://docs.truo.cloud/mcp",
   });
@@ -294,9 +331,7 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
       verified = await options.verify(token);
     } catch (err) {
       if (err instanceof CredentialScopeError) {
-        return rpcError(403, RPC.INVALID_REQUEST, err.message, {
-          "www-authenticate": `Bearer resource_metadata="${metadataUrl}", error="insufficient_scope", scope="${err.scope}"`,
-        });
+        return rpcError(403, RPC.INVALID_REQUEST, err.message, challenge("insufficient_scope", undefined, [err.scope]));
       }
       return rpcError(503, RPC.INTERNAL, "Could not verify the credential right now. Retry shortly.", { "retry-after": "5" });
     }
@@ -314,6 +349,20 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     if (sessions.size >= maxSessions) return rpcError(503, RPC.INTERNAL, "Server busy. Retry shortly.", { "retry-after": "30" });
 
     const { principal, client } = verified;
+    if (principal.credentialType === "session") {
+      const missing = missingAllow(params.requestedAllow, principal.scopes);
+      if (missing.length) {
+        // Step-up: name everything this connection needs, not only the gap, so the
+        // client can request one consistent set from the authorization server.
+        const needed = [BASE_SCOPE, ...effectiveAllow(params.requestedAllow, principal.scopes), ...missing];
+        return rpcError(
+          403,
+          RPC.INVALID_REQUEST,
+          `The token lacks ${missing.join(", ")}. Authorize those scopes or drop them from ?allow=.`,
+          challenge("insufficient_scope", undefined, [...new Set(needed)]),
+        );
+      }
+    }
     const allow = effectiveAllow(params.requestedAllow, principal.scopes);
     const entitled = params.toolsets.length ? null : await probe(client);
     const refs = memorySecretRefStore(options.secretRefTtlMs, now);
@@ -441,7 +490,7 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     }
 
     const token = bearer(req);
-    if (!token) return rpcError(401, RPC.INVALID_REQUEST, "Authorization required.", challenge());
+    if (!token) return rpcError(401, RPC.INVALID_REQUEST, "Authorization required.", challenge(undefined, undefined, [BASE_SCOPE]));
 
     if (isReveal) {
       if (req.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });

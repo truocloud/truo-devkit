@@ -104,7 +104,7 @@ describe("authentication", () => {
   test("no credential: 401 with the protected resource metadata hint", async () => {
     const res = await post(server, INIT, { token: null });
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${METADATA}"`);
+    expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${METADATA}", scope="truo:account:read"`);
   });
 
   test("invalid credential: 401 invalid_token", async () => {
@@ -130,7 +130,10 @@ describe("authentication", () => {
       const meta = (await res.json()) as { resource: string; authorization_servers: string[]; scopes_supported: string[] };
       expect(meta.resource).toBe(RESOURCE);
       expect(meta.authorization_servers).toEqual(["https://idp.example.test"]);
-      expect(meta.scopes_supported).toContain("vps:write");
+      // Named as the authorization server issues them (truo:<resource>:<action>).
+      expect(meta.scopes_supported).toContain("truo:vps:write");
+      expect(meta.scopes_supported).toContain("truo:account:read");
+      expect(meta.scopes_supported.every((s) => s.startsWith("truo:"))).toBe(true);
     }
   });
 });
@@ -362,7 +365,7 @@ describe("apiCredentialVerifier", () => {
     expect(res.status).toBe(403);
     const h = res.headers.get("www-authenticate")!;
     expect(h).toContain('error="insufficient_scope"');
-    expect(h).toContain('scope="account:read"');
+    expect(h).toContain('scope="truo:account:read"');
   });
 
   test("an empty token never falls back to TRUO_TOKEN from the environment", async () => {
@@ -378,5 +381,81 @@ describe("apiCredentialVerifier", () => {
     expect(await verify("")).toBeNull();
     expect(called).toBe(false);
     delete process.env["TRUO_TOKEN"];
+  });
+});
+
+
+describe("OAuth access tokens from login.truo.cloud", () => {
+  // The public API answers GET /v1/account for an OAuth token as a `session` credential
+  // carrying exactly the consented scopes; a device-flow session has only the bootstrap
+  // scopes; a token for another audience is a 401 there.
+  const accountFor = (scopes: string[]) => ({
+    object: "account",
+    id: "cus_7",
+    credential: { object: "credential", id: null, type: "session", scopes, service_allowlist: [] },
+  });
+  const fetchFor = (byToken: Record<string, { status: number; body: unknown }>): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const auth = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get("authorization") ?? "";
+      const hit = byToken[auth.replace(/^Bearer /, "")] ?? { status: 401, body: { error: { type: "authentication_error", code: "invalid_credentials", message: "no" } } };
+      return new Response(JSON.stringify(hit.body), { status: hit.status, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+
+  const verify = apiCredentialVerifier({
+    baseUrl: "https://api.example.test",
+    fetch: fetchFor({
+      oauth_dns: { status: 200, body: accountFor(["account:read", "dns:read", "dns:write"]) },
+      device_session: { status: 200, body: accountFor(["account:read", "apikeys:read", "apikeys:write"]) },
+    }),
+  });
+  const server = remote(verify);
+
+  test("the verifier maps an OAuth token to a session principal with its scopes", async () => {
+    const v = await verify("oauth_dns");
+    expect(v?.principal).toEqual({ accountId: "cus_7", credentialId: null, credentialType: "session", scopes: ["account:read", "dns:read", "dns:write"] });
+  });
+
+  test("allow within the consented scopes opens a session with those writes", async () => {
+    const res = await post(server, INIT, { token: "oauth_dns", query: "?allow=dns:write" });
+    expect(res.status).toBe(200);
+  });
+
+  test("allow beyond the consented scopes is a 403 step-up naming the full set", async () => {
+    const res = await post(server, INIT, { token: "oauth_dns", query: "?allow=dns:write,vps:write" });
+    expect(res.status).toBe(403);
+    const h = res.headers.get("www-authenticate")!;
+    expect(h).toContain(`resource_metadata="${METADATA}"`);
+    expect(h).toContain('error="insufficient_scope"');
+    const scope = /scope="([^"]+)"/.exec(h)![1]!.split(" ");
+    expect(scope).toContain("truo:account:read");
+    expect(scope).toContain("truo:dns:write");
+    expect(scope).toContain("truo:vps:write");
+  });
+
+  test("a device-flow session can read but asking for writes is a step-up", async () => {
+    expect((await post(server, INIT, { token: "device_session" })).status).toBe(200);
+    expect((await post(server, INIT, { token: "device_session", query: "?allow=dns:write" })).status).toBe(403);
+  });
+
+  test("a token for another audience (API says 401) is a 401 invalid_token", async () => {
+    const res = await post(server, INIT, { token: "oauth_for_someone_else" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")!).toContain('error="invalid_token"');
+  });
+
+  test("API keys still narrow silently: asking for more than the key has is not an error", async () => {
+    const keys = remote(
+      apiCredentialVerifier({
+        baseUrl: "https://api.example.test",
+        fetch: fetchFor({
+          tc_key: { status: 200, body: { object: "account", id: "cus_7", credential: { object: "credential", id: "key_1", type: "api_key", scopes: ["dns:write"], service_allowlist: [] } } },
+        }),
+      }),
+    );
+    expect((await post(keys, INIT, { token: "tc_key", query: "?allow=dns:write,vps:write" })).status).toBe(200);
+  });
+
+  test("effective writes stay within the token: allow is narrowed to the consented scopes", () => {
+    expect(effectiveAllow(["dns:write", "vps:write"], ["account:read", "dns:write"])).toEqual(["dns:write"]);
   });
 });
