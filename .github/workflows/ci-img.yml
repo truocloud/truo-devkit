@@ -3,16 +3,21 @@ name: CI (img)
 # The `img/` workspace has its own CI because it has its own release track. Its
 # version follows the URL contract, not the OpenAPI spec, and gating a loader fix
 # on a spec drift it has nothing to do with would be gating it on nothing.
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# push:
+#   branches: [main]
+#   paths: ["img/**", ".github/workflows/ci-img.yml"]
+# pull_request:
+#   paths: ["img/**", ".github/workflows/ci-img.yml"]
+# # Daily: the URL contract can change without anyone touching this repo, and
+# # finding out from a published package is finding out late.
+# schedule:
+#   - cron: "41 6 * * *"
 on:
-  push:
-    branches: [main]
-    paths: ["img/**", ".github/workflows/ci-img.yml"]
-  pull_request:
-    paths: ["img/**", ".github/workflows/ci-img.yml"]
-  # Daily: the URL contract can change without anyone touching this repo, and
-  # finding out from a published package is finding out late.
-  schedule:
-    - cron: "41 6 * * *"
+  workflow_dispatch:
 
 defaults:
   run:

@@ -1,17 +1,22 @@
 name: CI
 
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# push:
+#   branches: [main]
+#   # `img/` has its own workflow and its own release track; running this one on
+#   # its commits would gate a loader fix on an OpenAPI spec it never touches.
+#   paths-ignore: ["img/**"]
+# pull_request:
+#   paths-ignore: ["img/**"]
+# # Daily: the API can change without anyone touching this repo, and finding out
+# # from a client's build is finding out late.
+# schedule:
+#   - cron: "17 6 * * *"
 on:
-  push:
-    branches: [main]
-    # `img/` has its own workflow and its own release track; running this one on
-    # its commits would gate a loader fix on an OpenAPI spec it never touches.
-    paths-ignore: ["img/**"]
-  pull_request:
-    paths-ignore: ["img/**"]
-  # Daily: the API can change without anyone touching this repo, and finding out
-  # from a client's build is finding out late.
-  schedule:
-    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 jobs:
   build:

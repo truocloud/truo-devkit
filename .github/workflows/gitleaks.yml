@@ -10,10 +10,15 @@ name: gitleaks
 # Es el mismo contrato que el hook local `.githooks/pre-commit`, con la misma
 # config: lo que pasa en tu máquina pasa acá.
 
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# pull_request:
+# push:
+#   branches: [main, master]
 on:
-  pull_request:
-  push:
-    branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read

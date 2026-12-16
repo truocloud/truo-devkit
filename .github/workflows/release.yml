@@ -3,9 +3,13 @@ name: Release
 # Triggered by a `vX.Y.Z` tag. The tag is the single source of the version: the
 # workflow writes it into the three package.json files before publishing, so there
 # is no way to tag `v0.3.0` and publish `0.2.9` because of a forgotten commit.
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# push:
+#   tags: ["v*"]
 on:
-  push:
-    tags: ["v*"]
   # Dry run without publishing: runs everything except `npm publish` and `gh release`.
   workflow_dispatch:
     inputs:

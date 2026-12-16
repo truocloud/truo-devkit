@@ -2,17 +2,21 @@ name: Docs
 
 # docs.truo.cloud. Static, no backend: docs that need their own server can go
 # down in the very incident they document.
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# push:
+#   branches: [main]
+#   paths:
+#     - "docs/**"
+#     - "packages/openapi/openapi/v1.json"
+#     - ".github/workflows/docs.yml"
+# pull_request:
+#   paths:
+#     - "docs/**"
+#     - "packages/openapi/openapi/v1.json"
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "packages/openapi/openapi/v1.json"
-      - ".github/workflows/docs.yml"
-  pull_request:
-    paths:
-      - "docs/**"
-      - "packages/openapi/openapi/v1.json"
   workflow_dispatch:
 
 permissions:

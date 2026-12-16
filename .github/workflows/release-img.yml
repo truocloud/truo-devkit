@@ -3,9 +3,13 @@ name: Release (img)
 # Triggered by an `img-vX.Y.Z` tag, which deliberately does not match the `v*`
 # trigger of the other release workflow. Two release tracks, no shared tag: the
 # version of these packages follows the URL contract, not the OpenAPI spec.
+# Manual only since 2026-12-16 (founder's rule): this workflow runs on GitHub Actions
+# only when someone dispatches it (Actions tab, or `gh workflow run`), never on its own.
+# Triggers removed, kept for reference (`paths:` tells what this unit covers).
+# To bring one back, move it under `on:` again.
+# push:
+#   tags: ["img-v*"]
 on:
-  push:
-    tags: ["img-v*"]
   workflow_dispatch:
     inputs:
       version:
