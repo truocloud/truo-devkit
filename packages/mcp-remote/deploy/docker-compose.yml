@@ -1,4 +1,6 @@
-# Swarm stack of the remote MCP server (https://mcp.truo.dev/mcp).
+# Swarm stack of the remote MCP server (https://mcp.truo.cloud/mcp).
+# MCP_HOST is the official host; MCP_ALIAS_HOST is the previous one (mcp.truo.dev), kept
+# so clients that stored that address keep working. Both need a DNS record to this host.
 #
 #   docker build -f packages/mcp-remote/Dockerfile -t truo-mcp-remote:<sha> .
 #   MCP_IMAGE=truo-mcp-remote:<sha> docker stack deploy -c packages/mcp-remote/deploy/docker-compose.yml mcp-truo
@@ -11,7 +13,8 @@ services:
     image: "${MCP_IMAGE:-truo-mcp-remote:latest}"
     environment:
       PORT: "8080"
-      MCP_PUBLIC_URL: "https://${MCP_HOST:-mcp.truo.dev}/mcp"
+      MCP_PUBLIC_URL: "https://${MCP_HOST:-mcp.truo.cloud}/mcp"
+      MCP_PUBLIC_URL_ALIASES: "https://${MCP_ALIAS_HOST:-mcp.truo.dev}/mcp"
       TRUO_API_BASE_URL: "${TRUO_API_BASE_URL:-https://api.truo.cloud}"
       MCP_ALLOWED_ORIGINS: "${MCP_ALLOWED_ORIGINS:-}"
     networks:
@@ -26,7 +29,7 @@ services:
       labels:
         - traefik.enable=true
         - traefik.docker.network=${TRAEFIK_NETWORK:-redmasiva}
-        - traefik.http.routers.truo-mcp.rule=Host(`${MCP_HOST:-mcp.truo.dev}`)
+        - traefik.http.routers.truo-mcp.rule=Host(`${MCP_HOST:-mcp.truo.cloud}`) || Host(`${MCP_ALIAS_HOST:-mcp.truo.dev}`)
         - traefik.http.routers.truo-mcp.entrypoints=websecure
         - traefik.http.routers.truo-mcp.tls.certresolver=letsencryptresolver
         - traefik.http.routers.truo-mcp.service=truo-mcp

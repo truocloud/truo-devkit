@@ -1,6 +1,6 @@
 # @truocloud/mcp-remote
 
-The remote TruoCloud MCP server, published at `https://mcp.truo.dev/mcp` (MCP Streamable
+The remote TruoCloud MCP server, published at `https://mcp.truo.cloud/mcp` (the previous address, `https://mcp.truo.dev/mcp`, stays as an alias) (MCP Streamable
 HTTP). It has the same tools and the same guards as `truo mcp serve`:
 
 - Read-only by default; writes only with `?allow=`, and only for scopes the credential holds.
@@ -14,14 +14,14 @@ The server lives in `packages/cli/src/mcp/http.ts`; this package is only the pro
 ## Connect
 
 ```
-URL:    https://mcp.truo.dev/mcp            (read-only)
-        https://mcp.truo.dev/mcp?allow=dns:write,caas:write
+URL:    https://mcp.truo.cloud/mcp           (read-only)
+        https://mcp.truo.cloud/mcp?allow=dns:write,caas:write
 Auth:   Authorization: Bearer <credential with account:read + what the agent needs>
 ```
 
 Two credentials work:
 
-- **OAuth access token** from `https://login.truo.cloud` with `resource=https://mcp.truo.dev/mcp`
+- **OAuth access token** from `https://login.truo.cloud` with `resource=https://mcp.truo.cloud/mcp`
   and scopes named `truo:<resource>:<action>` (for example `truo:dns:write`). Standard MCP
   clients discover it on their own from the `401` and the resource metadata. Asking for
   writes the token lacks gets a `403 insufficient_scope` naming the scopes to authorize.

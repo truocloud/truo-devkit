@@ -1,5 +1,5 @@
 /**
- * The remote MCP server (`mcp.truo.dev`): the same catalog and the same guards as
+ * The remote MCP server (`mcp.truo.cloud`): the same catalog and the same guards as
  * `truo mcp serve`, over the MCP Streamable HTTP transport, for many principals at once.
  *
  * What changes against stdio, and why:
@@ -203,8 +203,15 @@ export function missingAllow(requested: string[], credentialScopes: string[]): s
 
 export interface RemoteMcpOptions {
   verify: CredentialVerifier;
-  /** Public URL of the MCP endpoint, e.g. `https://mcp.truo.dev/mcp`. */
+  /** Canonical public URL of the MCP endpoint, e.g. `https://mcp.truo.cloud/mcp`. */
   resourceUrl: string;
+  /**
+   * Other public URLs that reach this same server (same path, another host), e.g. the
+   * previous address kept alive for clients that stored it. A request that comes in on
+   * an alias host gets that alias as its resource in the metadata and the challenges,
+   * so the client still sees a resource that matches the URL it connected to.
+   */
+  resourceUrlAliases?: string[];
   /** OAuth authorization servers that issue tokens for this resource. */
   authorizationServers: string[];
   serverVersion: string;
@@ -277,10 +284,24 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
   const sessions = new Map<string, Session>();
 
   const resource = new URL(options.resourceUrl);
-  const metadataUrl = `${resource.origin}/.well-known/oauth-protected-resource`;
-  const challenge = (error?: string, description?: string, scope?: string[]): Record<string, string> => ({
+  const aliases = (options.resourceUrlAliases ?? []).filter((a) => a !== options.resourceUrl);
+  for (const alias of aliases) {
+    if (new URL(alias).pathname !== resource.pathname) {
+      throw new Error(`Resource alias ${alias} must use the same path as ${options.resourceUrl}.`);
+    }
+  }
+  // Public URLs by host. Only hosts listed here are ever echoed back, so a forged
+  // Host header can do no more than pick another of our own addresses.
+  const byHost = new Map<string, string>([options.resourceUrl, ...aliases].map((u) => [new URL(u).host.toLowerCase(), u]));
+  /** The public URL the request came in on; the canonical one when the host is unknown. */
+  const resourceFor = (req: Request): string => {
+    const forwarded = (req.headers.get("x-forwarded-host") ?? "").split(",")[0]!.trim();
+    const host = (forwarded || req.headers.get("host") || new URL(req.url).host).toLowerCase();
+    return byHost.get(host) ?? options.resourceUrl;
+  };
+  const challenge = (req: Request, error?: string, description?: string, scope?: string[]): Record<string, string> => ({
     "www-authenticate":
-      `Bearer resource_metadata="${metadataUrl}"` +
+      `Bearer resource_metadata="${new URL(resourceFor(req)).origin}/.well-known/oauth-protected-resource"` +
       (scope?.length ? `, scope="${oauthScopes(scope).join(" ")}"` : "") +
       (error ? `, error="${error}"` : "") +
       (description ? `, error_description="${description.replace(/"/g, "'")}"` : ""),
@@ -291,8 +312,8 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     for (const [id, s] of sessions) if (t - s.lastSeen > idleMs) sessions.delete(id);
   };
 
-  const protectedResourceMetadata = () => ({
-    resource: options.resourceUrl,
+  const protectedResourceMetadata = (req: Request) => ({
+    resource: resourceFor(req),
     authorization_servers: options.authorizationServers,
     bearer_methods_supported: ["header"],
     // Named as the authorization server issues them, so a client can request them as-is.
@@ -331,11 +352,11 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
       verified = await options.verify(token);
     } catch (err) {
       if (err instanceof CredentialScopeError) {
-        return rpcError(403, RPC.INVALID_REQUEST, err.message, challenge("insufficient_scope", undefined, [err.scope]));
+        return rpcError(403, RPC.INVALID_REQUEST, err.message, challenge(req, "insufficient_scope", undefined, [err.scope]));
       }
       return rpcError(503, RPC.INTERNAL, "Could not verify the credential right now. Retry shortly.", { "retry-after": "5" });
     }
-    if (!verified) return rpcError(401, RPC.INVALID_REQUEST, "Invalid credential.", challenge("invalid_token", "The credential is invalid, revoked or expired."));
+    if (!verified) return rpcError(401, RPC.INVALID_REQUEST, "Invalid credential.", challenge(req, "invalid_token", "The credential is invalid, revoked or expired."));
 
     sweep();
     const tokenHash = hashToken(token);
@@ -359,7 +380,7 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
           403,
           RPC.INVALID_REQUEST,
           `The token lacks ${missing.join(", ")}. Authorize those scopes or drop them from ?allow=.`,
-          challenge("insufficient_scope", undefined, [...new Set(needed)]),
+          challenge(req, "insufficient_scope", undefined, [...new Set(needed)]),
         );
       }
     }
@@ -472,7 +493,7 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     const url = new URL(req.url);
 
     if (req.method === "GET" && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === `/.well-known/oauth-protected-resource${resource.pathname}`)) {
-      return json(protectedResourceMetadata(), 200, { "cache-control": "public, max-age=3600" });
+      return json(protectedResourceMetadata(req), 200, { "cache-control": "public, max-age=3600" });
     }
     if (req.method === "GET" && url.pathname === "/health") {
       sweep();
@@ -490,7 +511,7 @@ export function createRemoteMcp(options: RemoteMcpOptions): RemoteMcp {
     }
 
     const token = bearer(req);
-    if (!token) return rpcError(401, RPC.INVALID_REQUEST, "Authorization required.", challenge(undefined, undefined, [BASE_SCOPE]));
+    if (!token) return rpcError(401, RPC.INVALID_REQUEST, "Authorization required.", challenge(req, undefined, undefined, [BASE_SCOPE]));
 
     if (isReveal) {
       if (req.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });

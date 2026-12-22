@@ -8,12 +8,24 @@ import { createRemoteMcp } from "../../cli/src/mcp/http.ts";
 import { configFromEnv } from "./index.ts";
 
 describe("configFromEnv", () => {
-  test("defaults point at mcp.truo.dev and login.truo.cloud", () => {
+  test("defaults point at mcp.truo.cloud and login.truo.cloud, with the previous address as alias", () => {
     const c = configFromEnv({});
-    expect(c.resourceUrl).toBe("https://mcp.truo.dev/mcp");
+    expect(c.resourceUrl).toBe("https://mcp.truo.cloud/mcp");
+    expect(c.resourceUrlAliases).toEqual(["https://mcp.truo.dev/mcp"]);
     expect(c.authorizationServers).toEqual(["https://login.truo.cloud"]);
     expect(c.allowedOrigins).toEqual([]);
     expect(c.port).toBe(8080);
+  });
+
+  test("aliases: none by default for a custom public URL, explicit list, and the off switch", () => {
+    expect(configFromEnv({ MCP_PUBLIC_URL: "https://mcp.example.test/mcp" }).resourceUrlAliases).toEqual([]);
+    expect(
+      configFromEnv({ MCP_PUBLIC_URL: "https://mcp.example.test/mcp", MCP_PUBLIC_URL_ALIASES: "https://old.example.test/mcp, https://mcp.example.test/mcp" })
+        .resourceUrlAliases,
+    ).toEqual(["https://old.example.test/mcp"]);
+    expect(configFromEnv({ MCP_PUBLIC_URL_ALIASES: "none" }).resourceUrlAliases).toEqual([]);
+    expect(() => configFromEnv({ MCP_PUBLIC_URL_ALIASES: "https://mcp.truo.dev/other" })).toThrow(/same path/);
+    expect(() => configFromEnv({ MCP_PUBLIC_URL_ALIASES: "http://mcp.example.test/mcp" })).toThrow(/https/);
   });
 
   test("refuses to start with an identity of its own", () => {

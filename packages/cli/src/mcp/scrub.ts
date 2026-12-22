@@ -9,7 +9,7 @@
  * Where the refs live depends on the transport (`SecretRefStore`):
  * - stdio (`truo mcp serve`): `~/.truo/secret-refs.json` (0600, 15 min TTL), because the
  *   reveal (`truo secret reveal sr_…`) runs in a different process than the server.
- * - remote (`mcp.truo.dev`): in the server's memory, per MCP session (see
+ * - remote (`mcp.truo.cloud`): in the server's memory, per MCP session (see
  *   `memorySecretRefStore`). There is no customer disk to write to.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

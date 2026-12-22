@@ -136,6 +136,26 @@ describe("authentication", () => {
       expect(meta.scopes_supported.every((s) => s.startsWith("truo:"))).toBe(true);
     }
   });
+
+  test("a request on an alias host gets that alias as its resource; an unknown host gets the canonical one", async () => {
+    const ALIAS = "https://old.example.test/mcp";
+    const dual = remote(verifierFor({}, client), { resourceUrlAliases: [ALIAS] });
+    const metaOf = async (req: Request) => ((await (await dual.fetch(req)).json()) as { resource: string }).resource;
+
+    expect(await metaOf(new Request("https://old.example.test/.well-known/oauth-protected-resource"))).toBe(ALIAS);
+    expect(await metaOf(new Request("https://mcp.example.test/.well-known/oauth-protected-resource"))).toBe(RESOURCE);
+    // Behind the proxy the URL carries the internal host: the Host header decides.
+    expect(await metaOf(new Request("http://10.0.0.5:8080/.well-known/oauth-protected-resource", { headers: { host: "old.example.test" } }))).toBe(ALIAS);
+    expect(await metaOf(new Request("https://evil.example.test/.well-known/oauth-protected-resource"))).toBe(RESOURCE);
+
+    const anon = await dual.fetch(new Request(ALIAS, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+    expect(anon.status).toBe(401);
+    expect(anon.headers.get("www-authenticate")).toContain('resource_metadata="https://old.example.test/.well-known/oauth-protected-resource"');
+  });
+
+  test("an alias on another path is refused at start", () => {
+    expect(() => remote(verifierFor({}, client), { resourceUrlAliases: ["https://old.example.test/other"] })).toThrow(/same path/);
+  });
 });
 
 describe("scopes", () => {
